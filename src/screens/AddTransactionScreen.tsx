@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
     View, Text, StyleSheet, TextInput, TouchableOpacity,
     KeyboardAvoidingView, Platform, ScrollView, Alert, Animated,
@@ -15,8 +15,12 @@ import { evaluateExpression, hasOperator } from '../utils/calc';
 import { Ionicons } from '@expo/vector-icons';
 import AppIcon from '../components/common/AppIcon';
 import VoiceInputModal, { VoiceApplyPayload } from '../components/common/VoiceInputModal';
+import CategoryFormModal, { CategoryFormValues } from '../components/common/CategoryFormModal';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'react-native';
+
+// Categories shown before the "More" tile: with it they fill two rows of four.
+const COLLAPSED_CATEGORY_COUNT = 7;
 
 const AddTransactionScreen = ({ route, navigation }: any) => {
     const { state, dispatch } = useApp();
@@ -49,6 +53,8 @@ const AddTransactionScreen = ({ route, navigation }: any) => {
     const [selectorWidth, setSelectorWidth] = useState(0);
     const [showCalc, setShowCalc] = useState(false);
     const [showVoice, setShowVoice] = useState(false);
+    const [showAllCategories, setShowAllCategories] = useState(false);
+    const [showNewCategory, setShowNewCategory] = useState(false);
     const slideAnim = useRef(new Animated.Value(0)).current;
 
     const isFirstRender = useRef(true);
@@ -70,9 +76,20 @@ const AddTransactionScreen = ({ route, navigation }: any) => {
     
     useEffect(() => {
         Animated.timing(slideAnim, { toValue: type === 'expense' ? 0 : 1, duration: 200, useNativeDriver: false }).start();
+        setShowAllCategories(false);
     }, [type]);
 
-    const categories = state.categories.filter((c) => c.type === type);
+    // Categories of the current type, most-used first, so the usual picks sit
+    // in the first rows of the grid.
+    const categories = useMemo(() => {
+        const usage: Record<string, number> = {};
+        for (const tx of state.transactions) usage[tx.categoryId] = (usage[tx.categoryId] || 0) + 1;
+        return state.categories
+            .filter((c) => c.type === type)
+            .map((c, index) => ({ c, index }))
+            .sort((a, b) => (usage[b.c.id] || 0) - (usage[a.c.id] || 0) || a.index - b.index)
+            .map((entry) => entry.c);
+    }, [state.categories, state.transactions, type]);
 
     const pickImage = async () => {
         Alert.alert(
@@ -165,6 +182,18 @@ const AddTransactionScreen = ({ route, navigation }: any) => {
         setShowVoice(false);
     };
 
+    // Create a category without leaving the form, and select it right away.
+    const handleCreateCategory = (values: CategoryFormValues) => {
+        const id = Date.now().toString();
+        dispatch({ type: 'ADD_CATEGORY', payload: { id, ...values } });
+        if (values.type !== type) {
+            skipCategoryReset.current = true; // keep the new category selected
+            setType(values.type);
+        }
+        setSelectedCategoryId(id);
+        setShowNewCategory(false);
+    };
+
     const handleAmountChange = (text: string) => {
         let clean = text.replace(/[^0-9.+\-*/×÷]/g, '').replace(/×/g, '*').replace(/÷/g, '/');
         if (hasOperator(clean)) {
@@ -191,6 +220,18 @@ const AddTransactionScreen = ({ route, navigation }: any) => {
     };
 
     const selectedCat = categories.find((c) => c.id === selectedCategoryId);
+    // Up to eight categories fit in two rows; beyond that the grid collapses
+    // behind a "More" tile, always keeping the selected category in view.
+    const canCollapseCategories = categories.length > COLLAPSED_CATEGORY_COUNT + 1;
+    let visibleCategories = categories;
+    if (canCollapseCategories && !showAllCategories) {
+        visibleCategories = categories.slice(0, COLLAPSED_CATEGORY_COUNT);
+        if (selectedCat && !visibleCategories.includes(selectedCat)) {
+            visibleCategories[COLLAPSED_CATEGORY_COUNT - 1] = selectedCat;
+        }
+    }
+    const hiddenCategoryCount = categories.length - visibleCategories.length;
+    const typeColor = type === 'expense' ? colors.danger : colors.success;
     const computed = hasOperator(amount) ? evaluateExpression(amount) : null;
     const SELECTOR_PAD = 4;
     const half = selectorWidth > 0 ? (selectorWidth - SELECTOR_PAD * 2) / 2 : 0;
@@ -284,30 +325,54 @@ const AddTransactionScreen = ({ route, navigation }: any) => {
                     )}
 
                     {/* Category */}
-                    <Text style={[styles.sectionTitle, { color: colors.textSecondary, fontSize: 14 * fontScale }, rtl && { textAlign: 'right' }]}>{t('category', lang)}</Text>
-                    <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        style={styles.categoriesScroll}
-                        contentContainerStyle={[styles.categoriesScrollContent, rtl && { flexDirection: 'row-reverse' }]}
-                        keyboardShouldPersistTaps="handled"
-                    >
-                        {categories.map((cat) => {
+                    <View style={[styles.sectionHeaderRow, { flexDirection: getFlexDirection(lang) }]}>
+                        <Text style={[styles.sectionTitle, styles.sectionTitleInRow, { color: colors.textSecondary, fontSize: 14 * fontScale }]}>{t('category', lang)}</Text>
+                        <TouchableOpacity
+                            style={[styles.newCategoryBtn, { flexDirection: getFlexDirection(lang) }]}
+                            onPress={() => setShowNewCategory(true)}
+                            activeOpacity={0.7}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                            <Ionicons name="add-circle-outline" size={16} color={colors.primary} />
+                            <Text style={[styles.newCategoryText, { color: colors.primary, fontSize: 13 * fontScale }]}>{t('newCategory', lang)}</Text>
+                        </TouchableOpacity>
+                    </View>
+                    <View style={[styles.categoryGrid, { backgroundColor: colors.card }, rtl && { flexDirection: 'row-reverse' }]}>
+                        {visibleCategories.map((cat) => {
                             const isSelected = selectedCategoryId === cat.id;
-                            const selColor = type === 'expense' ? colors.danger : colors.success;
                             return (
                                 <TouchableOpacity
                                     key={cat.id}
-                                    style={[styles.categoryChip, { flexDirection: getFlexDirection(lang), backgroundColor: colors.card, borderColor: colors.border }, isSelected && { backgroundColor: selColor, borderColor: selColor }]}
+                                    style={styles.categoryTile}
                                     onPress={() => setSelectedCategoryId(cat.id)}
                                     activeOpacity={0.7}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={cat.name}
+                                    accessibilityState={{ selected: isSelected }}
                                 >
-                                    <AppIcon name={cat.emoji} size={18} color={isSelected ? '#FFFFFF' : colors.text} />
-                                    <Text style={[styles.chipName, { color: colors.textSecondary, fontSize: 14 * fontScale }, isSelected && { color: '#FFFFFF', fontFamily: Fonts.bold }]} numberOfLines={1}>{cat.name}</Text>
+                                    <View style={[styles.categoryTileIcon, { backgroundColor: isSelected ? typeColor : typeColor + '14' }]}>
+                                        <AppIcon name={cat.emoji} size={24} color={isSelected ? '#FFFFFF' : typeColor} />
+                                    </View>
+                                    <Text style={[styles.categoryTileName, { color: colors.textSecondary, fontSize: 12 * fontScale }, isSelected && { color: typeColor, fontFamily: Fonts.bold }]} numberOfLines={1}>{cat.name}</Text>
                                 </TouchableOpacity>
                             );
                         })}
-                    </ScrollView>
+                        {canCollapseCategories && (
+                            <TouchableOpacity style={styles.categoryTile} onPress={() => setShowAllCategories((v) => !v)} activeOpacity={0.7} accessibilityRole="button">
+                                <View style={[styles.categoryTileIcon, { backgroundColor: colors.background }]}>
+                                    <Ionicons name={showAllCategories ? 'chevron-up' : 'ellipsis-horizontal'} size={24} color={colors.textSecondary} />
+                                </View>
+                                <Text style={[styles.categoryTileName, { color: colors.textSecondary, fontSize: 12 * fontScale }]} numberOfLines={1}>
+                                    {showAllCategories ? (lang === 'ar' ? 'أقل' : 'Less') : `${lang === 'ar' ? 'المزيد' : 'More'} (${hiddenCategoryCount})`}
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+                        {categories.length === 0 && (
+                            <Text style={[styles.categoryEmptyText, { color: colors.textSecondary, fontSize: 13 * fontScale }]}>
+                                {lang === 'ar' ? 'لا توجد فئات بعد — أضف فئة جديدة' : 'No categories yet — add a new one'}
+                            </Text>
+                        )}
+                    </View>
 
                     {/* Account / wallet */}
                     {state.accounts.length > 0 && (
@@ -478,7 +543,10 @@ const AddTransactionScreen = ({ route, navigation }: any) => {
                         </View>
                         <View style={[styles.infoItem, { backgroundColor: colors.card }]}>
                             <Text style={[styles.infoLabel, { color: colors.textSecondary, fontSize: 12 * fontScale }, rtl && { textAlign: 'right' }]}>{t('category', lang)}</Text>
-                            <Text style={[styles.infoValue, { color: colors.text, fontSize: 16 * fontScale }, rtl && { textAlign: 'right' }]}>{selectedCat ? selectedCat.name : '—'}</Text>
+                            <View style={[styles.infoCategoryRow, { flexDirection: getFlexDirection(lang) }]}>
+                                {selectedCat && <AppIcon name={selectedCat.emoji} size={16 * fontScale} color={typeColor} />}
+                                <Text style={[styles.infoValue, { flexShrink: 1, color: colors.text, fontSize: 16 * fontScale }, rtl && { textAlign: 'right' }]} numberOfLines={1}>{selectedCat ? selectedCat.name : '—'}</Text>
+                            </View>
                         </View>
                     </View>
                 </ScrollView>
@@ -496,6 +564,13 @@ const AddTransactionScreen = ({ route, navigation }: any) => {
                     </TouchableOpacity>
                 </View>
             </KeyboardAvoidingView>
+
+            <CategoryFormModal
+                visible={showNewCategory}
+                defaultType={type}
+                onClose={() => setShowNewCategory(false)}
+                onSave={handleCreateCategory}
+            />
 
             <VoiceInputModal
                 visible={showVoice}
@@ -534,6 +609,16 @@ const styles = StyleSheet.create({
     },
     amountInput: { fontFamily: Fonts.bold, fontSize: 48, minWidth: 120, textAlign: 'center' },
     sectionTitle: { fontFamily: Fonts.semiBold, fontSize: 14, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: Layout.spacing.sm, marginTop: Layout.spacing.xs },
+    sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Layout.spacing.sm, marginTop: Layout.spacing.xs },
+    sectionTitleInRow: { marginBottom: 0, marginTop: 0 },
+    newCategoryBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    newCategoryText: { fontFamily: Fonts.semiBold, fontSize: 13 },
+    categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', borderRadius: Layout.borderRadius.md, paddingVertical: Layout.spacing.sm, paddingHorizontal: Layout.spacing.xs, marginBottom: Layout.spacing.lg, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 3, elevation: 2 },
+    categoryTile: { width: '25%', alignItems: 'center', paddingVertical: Layout.spacing.sm, paddingHorizontal: 2 },
+    categoryTileIcon: { width: 52, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+    categoryTileName: { fontFamily: Fonts.medium, fontSize: 12, textAlign: 'center' },
+    categoryEmptyText: { flex: 1, fontFamily: Fonts.regular, fontSize: 13, textAlign: 'center', paddingVertical: Layout.spacing.md },
+    infoCategoryRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     calcToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6, marginBottom: Layout.spacing.sm },
     calcToggleText: { fontFamily: Fonts.semiBold, fontSize: 13 },
     calcRow: { flexDirection: 'row', gap: Layout.spacing.sm, marginBottom: Layout.spacing.sm },

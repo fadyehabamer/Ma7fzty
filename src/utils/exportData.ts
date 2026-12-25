@@ -3,10 +3,14 @@ import * as Sharing from 'expo-sharing';
 import { cacheDirectory, writeAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 import dayjs from 'dayjs';
 import { Transaction, Category, Currency } from '../types';
+import { isIconName } from '../constants/icons';
 
 const getCategoryName = (id: string, categories: Category[]) => {
     const cat = categories.find((c) => c.id === id);
-    return cat ? `${cat.emoji} ${cat.name}` : 'Unknown';
+    if (!cat) return 'Unknown';
+    // `emoji` normally holds an icon name, which a PDF/CSV cannot draw — only a
+    // real (legacy) emoji is kept in front of the name.
+    return !cat.emoji || isIconName(cat.emoji) ? cat.name : `${cat.emoji} ${cat.name}`;
 };
 
 export const exportToPdf = async (

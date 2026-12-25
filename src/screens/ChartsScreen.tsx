@@ -11,6 +11,7 @@ import MonthSelector from '../components/common/MonthSelector';
 import InsightsCard from '../components/common/InsightsCard';
 import { t, isRTL, getFlexDirection, formatCurrency } from '../utils/i18n';
 import { Ionicons } from '@expo/vector-icons';
+import AppIcon from '../components/common/AppIcon';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -60,7 +61,7 @@ const ChartsScreen = () => {
                 return {
                     x: category?.name || 'Unknown', y: amount,
                     label: `${((amount / total) * 100).toFixed(0)}%`,
-                    emoji: category?.emoji || '?',
+                    emoji: category?.emoji || '',
                     color: colorScale[index % colorScale.length], id: categoryId,
                 };
             })
@@ -162,7 +163,8 @@ const ChartsScreen = () => {
                                     <View key={item.id} style={[styles.legendItem, { flexDirection: getFlexDirection(lang) }]}>
                                         <View style={[styles.legendLeft, { flexDirection: getFlexDirection(lang) }]}>
                                             <View style={[styles.dot, { backgroundColor: colorScale[index % colorScale.length] }]} />
-                                            <Text style={[styles.legendText, { color: colors.text, fontSize: 14 * fontScale }]}>{item.emoji} {item.x}</Text>
+                                            <AppIcon name={item.emoji} size={16 * fontScale} color={colors.text} />
+                                            <Text style={[styles.legendText, { flexShrink: 1, color: colors.text, fontSize: 14 * fontScale }]} numberOfLines={1}>{item.x}</Text>
                                         </View>
                                         <View style={styles.legendRight}>
                                             <Text style={[styles.legendPercent, { color: colors.textSecondary, fontSize: 12 * fontScale }]}>{item.label}</Text>
@@ -199,7 +201,7 @@ const ChartsScreen = () => {
                         {categoryData.slice(0, 3).map((item, idx) => (
                             <View key={item.id} style={[styles.topItem, { flexDirection: getFlexDirection(lang) }]}>
                                 <Text style={[styles.topRank, { color: colors.textSecondary, fontSize: 14 * fontScale }]}>#{idx + 1}</Text>
-                                <Text style={[styles.topEmoji, { fontSize: 20 * fontScale }]}>{item.emoji}</Text>
+                                <AppIcon name={item.emoji} size={20 * fontScale} color={colorScale[idx % colorScale.length]} />
                                 <View style={{ flex: 1 }}>
                                     <Text style={[styles.topName, { color: colors.text, fontSize: 14 * fontScale }]}>{item.x}</Text>
                                     <View style={[styles.topBar, { backgroundColor: colors.border }]}>
@@ -237,9 +239,9 @@ const styles = StyleSheet.create({
     chartTitle: { fontFamily: Fonts.bold, fontSize: 18, marginBottom: Layout.spacing.md },
     legendContainer: { width: '100%', marginTop: Layout.spacing.md },
     legendItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, paddingVertical: 4 },
-    legendLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+    legendLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: Layout.spacing.sm },
     legendRight: { alignItems: 'flex-end' },
-    dot: { width: 10, height: 10, borderRadius: 5, marginRight: Layout.spacing.sm },
+    dot: { width: 10, height: 10, borderRadius: 5 },
     legendText: { fontFamily: Fonts.medium, fontSize: 14 },
     legendPercent: { fontFamily: Fonts.regular, fontSize: 12 },
     legendAmount: { fontFamily: Fonts.bold, fontSize: 14 },

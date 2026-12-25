@@ -14,7 +14,7 @@
 ## English (en-US)
 
 **Short description (≤80):**
-Track expenses, income, debts & savings goals — private, offline, in Arabic & English.
+Track expenses, income, debts & savings — private, offline, in Arabic & English.
 
 **Full description (≤4000):**
 Ma7fzty ("my wallet") is a simple, private money manager that helps you see where your money goes.
